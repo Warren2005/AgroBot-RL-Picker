@@ -1,0 +1,6 @@
+run_name: m1_dry_run
+phase: m1
+seed: 0
+env: dummy
+episodes: 5
+device: cpu

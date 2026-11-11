@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+runs/
+data/
+*.pt
+*.ckpt
+.DS_Store
+# LaTeX build artifacts
+textbook/*.aux
+textbook/*.log
+textbook/*.out
+textbook/*.toc
+textbook/*.fls
+textbook/*.fdb_latexmk
+textbook/*.synctex.gz
+MUJOCO_LOG.TXT

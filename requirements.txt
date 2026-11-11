@@ -1,0 +1,15 @@
+# Python 3.11. Create the env with:
+#   uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -r requirements.txt
+mujoco
+torch
+ultralytics
+gymnasium
+tensorboard
+pytest
+pyyaml
+numpy
+matplotlib
+opencv-python-headless
+# PyBullet is only needed from M7. `pip install pybullet` fails to build from source on
+# this machine; try conda-forge (conda install -c conda-forge pybullet) when M7 starts.
+# pybullet
