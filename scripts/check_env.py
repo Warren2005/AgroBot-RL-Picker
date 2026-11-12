@@ -27,7 +27,7 @@ def main(out: str = "mujoco_frame.png") -> None:
     r.update_scene(d, camera="cam")
     rgb = r.render()
     assert rgb.shape == (480, 640, 3) and rgb.std() > 1.0, "render looks empty"
-    cv2.imwrite(out, cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+    assert cv2.imwrite(out, cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)), f"could not write {out}"
     print(f"rendered {rgb.shape} frame -> {out}")
 
 

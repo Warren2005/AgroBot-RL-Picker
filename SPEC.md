@@ -54,6 +54,14 @@ Max episode return is 1.5.
 
 [roadmap] A ray through the chosen pixel must hit the **target** object (not a distractor or the table). The surface normal at the hit must be within **25°** of the suction-cup axis. The cup then attaches, lifts **10 cm**, and the target must still be attached after holding **1 s**. If any step fails, the attempt fails.
 
+How the rule is implemented in fast mode (`envs/suction.py`; constants in `envs/sim_config.py`): the cup axis is vertical, so the cup moves straight down onto the grasp point's (x, y). [project]
+
+1. A vertical ray at (x, y) must first hit the **target** (not a distractor, not the table).
+2. Seal check over the cup footprint: four vertical rays at ±`cup_radius` (1.2 cm) around (x, y) must all hit the target (otherwise air leaks past the rim), and the normal of the plane through those four hit heights must be within 25° of vertical.
+3. A weld to the target is switched on, the cup lifts 10 cm over 0.5 s and holds 1 s; the target must have risen by at least 9 cm. The physics state is restored afterwards, so an attempt never changes the scene.
+
+Consequences (checked by `eval/heatmap.py`): on a block only the top face minus a 1.2 cm margin succeeds (cup footprint must fit); on a sphere only the area around the apex succeeds; on the banana only a narrow band (about ±6 mm) along the tube centre line.
+
 Constants live in config, not code. The M3 gate checks that this rule is not trivially satisfied (success heatmap).
 
 ## 6. Networks (Figure 7) [paper + roadmap]
@@ -97,28 +105,42 @@ All convs have no padding. Input `64×64×1`.
 
 [roadmap] Crop the target box from the aligned depth image. Clip depth to the table's depth range, scale to `[0, 1]`, subtract the crop's median depth. Resize to 64×64 **without** keeping aspect ratio. Keep the transform that maps crop coordinates back to full-image pixels.
 
-Camera: fixed RGB-D, 640×480 render. Vertical FOV, pose and the camera-to-base transform come from the scene file. [open: M3]
+Camera (project decision; the paper only says a Kinect v2 sits at the upper right of the arm): fixed RGB-D, 640×480 render, vertical FOV 45° (f = 579.4 px), at (0.5, −0.35, 0.9) m looking at (0.5, 0, 0) (about 69° elevation). The world frame **is** the robot base frame; the table is the plane z = 0 and objects are spawned in x ∈ [0.30, 0.70], y ∈ [−0.25, 0.25]. The camera-to-base transform is read from the scene (the hand-eye calibration stand-in; M7 adds noise). Pixel coordinates are continuous (pixel i covers [i, i+1)). Depth is MuJoCo's z-depth in metres. `znear`/`zfar` are fixed at 0.05/5 m.
+
+Stored observation (uint8, so the 200k buffer stays small), with `depth_near` = 0.6 m and `depth_far` = 1.3 m:
+
+```
+d_n = (clip(depth, near, far) − near) / (far − near)        ∈ [0, 1]
+x   = d_n − median(d_n over the crop)                       ≈ [−0.5, 0.5]
+obs = round(clip(127.5 + 255·x, 0, 255))                    uint8; networks consume obs / 255
+```
+
+One level is about 2.4 mm of depth; a block top 6 cm above the table is about 25 levels.
 
 ## 9. Curriculum [paper + roadmap]
 
 - **Stage A:** one building block, fixed pose, no distractors, 1000 episodes.
 - **Stage B:** random poses and 3 to 5 distractors from a fixed pool, 1000 episodes, initialized from Stage A weights. Every 100 episodes, resample sizes (scale 0.8 to 1.2) and colours (random RGB) per category. Block and banana are the RL targets.
 - Held-out objects (apple, orange, cup rim-down) are never used in RL training.
-- Scene keeps evolving after a failed attempt (physics continues); the state is rebuilt from a fresh render each attempt.
+- After a failed attempt the state is rebuilt from a fresh render. **M3 deviation:** in fast mode the cup does not disturb the scene, so the retry image is identical unless an appearance/pose change happens elsewhere; the retry loop is still exercised because the policy is stochastic. A disturbance model (knocking objects) is a possible named experiment.
 
 ## 10. Objects (project decision)
 
-The paper builds its simulation in V-REP and does not state where its object models came from. The project uses **procedural primitives**:
+The paper builds its simulation in V-REP and does not state where its object models came from. The project uses **procedural primitives** (`envs/scene.py`; all dimensions in metres, scale 1):
 
 | Object | Primitive |
 |---|---|
-| Building block | box |
-| Banana | capsule / ellipsoid (fixed smooth shape) |
-| Apple, orange | sphere |
-| Cup | cylinder, rim down |
-| Distractors | mixed boxes, spheres, cylinders |
+| Building block | box, half-sizes 0.03 × 0.03 × 0.03 (6 cm cube) |
+| Banana | five capsules of radius 0.018 along a 90° arc of radius 0.14: 22 cm long, 4.1 cm sagitta (curved on purpose, so the bounding-box centre is off the body) |
+| Apple, orange | spheres, radius 0.04 and 0.035 |
+| Cup | cylinder, radius 0.035, half-height 0.045, rim down (flat base up) |
+| Distractors | two boxes, two cylinders, two spheres (3 to 5 drawn per episode) |
+
+Measured on this design (M3): a random grasp inside the banana's box succeeds about 11% of the time, while the box-centre grasp works at only about 0% to 5% of yaws, so the banana has headroom for a learned policy. The block is not trivial either: in Stage B layouts the box-centre grasp succeeds first try about 90% of the time (it fails on small, scaled-down blocks, because the detector box also covers the block's visible front face and so its centre sits toward the front edge), and a random pixel in the box succeeds about 17%. If the banana turns out too hard to learn in M4, a gentler arc or a smaller cup radius is a named experiment.
 
 YCB / scanned meshes were the roadmap's optional suggestion and are **not** used. If primitives prove too easy (for example the box-centre baseline solves the banana), switching to meshes is a named experiment (PLAN.md, M7).
+
+Stress-test findings (`scripts/m3_stress.py`, M3): all 300 random Stage B scenes are solvable (smallest success region: 194 px for the block, 324 px for the banana; about 6% to 29% of the action square). A small CNN trained to predict the success map from the 64×64 state picks a successful first grasp on 100% of held-out block scenes and 98% of banana scenes, so the state carries enough information (this is a supervised upper bound, not a measure of RL sample efficiency). A successful grasp point survives a 3 mm positioning error 70% of the time on the block and 51% on the banana (6 mm: 46% and 8%), so the banana demands millimetre accuracy. Objects are kept fully inside the camera view when spawned (8 px margin). Pass `appearance_seed` to make sizes/colours a function of (seed, block index) only, so training and evaluation environments see the same appearances.
 
 ## 11. Metrics (defined up front)
 
@@ -146,6 +168,6 @@ Every run has `seed`, `run_name` (milestone + variant, e.g. `m4_stageA_oracle_s1
 | Real robot replaced by a PyBullet twin with injected errors (M7) | Deviation (roadmap) |
 | Fast mode (free-floating cup) used for training | Deviation; same learning problem (policy never learns arm motion) |
 | Primitive objects instead of meshes | Project decision (section 10) |
-| MuJoCo depth accuracy: the renderer warns `ARB_clip_control unavailable ... depth accuracy will be limited` on this machine | [open: M3] The 2 mm deprojection test decides whether this matters; fall back to a segmentation/ray-cast depth if needed. |
+| MuJoCo depth accuracy: the renderer warns `ARB_clip_control unavailable ... depth accuracy will be limited` on this machine | Resolved (M3): with znear 0.05 / zfar 5 the render matches exact ray casting to about 1e-6 m; deprojected pixels land within 2 mm of the surface (tests). The warning is harmless. |
 | PyBullet does not build from source via pip on this machine | [open: M7] try conda-forge |
-| Base git branch: repo has `master` and `rl-agropicker-learning`, not `main` | [open] to confirm |
+| Base git branch is `master` (no `main`, no remote; `rl-agropicker-learning` is an unused worktree branch at the same commit) | Resolved |
