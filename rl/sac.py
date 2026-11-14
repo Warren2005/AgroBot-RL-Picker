@@ -1,0 +1,112 @@
+"""Soft Actor-Critic (paper Eqs. 1-7; SPEC.md section 7).
+
+One `update(batch)` does: critic step, actor step, (optional) alpha step, Polyak update.
+"""
+from __future__ import annotations
+
+import copy
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+from rl.networks import Actor, Critic
+
+
+class SAC:
+    def __init__(self, act_dim: int = 2, obs_dim: int | None = None, *, lr: float = 1e-3,
+                 gamma: float = 0.99, tau: float = 0.005, alpha: float = 0.01,
+                 auto_alpha: bool = False, device: str = "cpu"):
+        self.device = torch.device(device)
+        self.image = obs_dim is None
+        self.gamma, self.tau, self.auto_alpha = gamma, tau, auto_alpha
+        self.actor = Actor(act_dim, obs_dim).to(self.device)
+        self.q1, self.q2 = Critic(act_dim, obs_dim).to(self.device), Critic(act_dim, obs_dim).to(self.device)
+        self.q1_t, self.q2_t = copy.deepcopy(self.q1), copy.deepcopy(self.q2)
+        for p in [*self.q1_t.parameters(), *self.q2_t.parameters()]:
+            p.requires_grad_(False)
+        self.actor_opt = torch.optim.Adam(self.actor.parameters(), lr=lr)
+        self.critic_opt = torch.optim.Adam([*self.q1.parameters(), *self.q2.parameters()], lr=lr)
+        self.log_alpha = torch.tensor(float(np.log(max(alpha, 1e-8))), device=self.device, requires_grad=auto_alpha)
+        self.alpha_opt = torch.optim.Adam([self.log_alpha], lr=lr) if auto_alpha else None
+        self.target_entropy = -float(act_dim)
+
+    @property
+    def alpha(self) -> float:
+        return float(self.log_alpha.detach().exp())
+
+    def _prep(self, obs) -> torch.Tensor:
+        """uint8 HxWx1 (or batch of them) -> float NCHW in [0,1]; vectors pass through."""
+        x = torch.as_tensor(obs, device=self.device)
+        if not self.image:
+            return x.float()
+        x = x.float() / 255.0
+        if x.dim() == 3:
+            x = x.unsqueeze(0)
+        return x.permute(0, 3, 1, 2)
+
+    @torch.no_grad()
+    def act(self, obs, deterministic: bool = False) -> np.ndarray:
+        single = np.ndim(obs) == (3 if self.image else 1)
+        x = self._prep(obs)
+        if single and not self.image:
+            x = x.unsqueeze(0)
+        a, _ = self.actor.sample(x, deterministic)
+        a = a.cpu().numpy()
+        return a[0] if single else a
+
+    def update(self, batch: dict[str, torch.Tensor]) -> dict[str, float]:
+        s, a = self._prep(batch["obs"]), batch["act"].to(self.device)
+        r, d = batch["rew"].to(self.device), batch["done"].to(self.device)
+        s2 = self._prep(batch["next_obs"])
+        alpha = self.log_alpha.exp().detach()
+
+        with torch.no_grad():
+            a2, logp2 = self.actor.sample(s2)
+            q_t = torch.min(self.q1_t(s2, a2), self.q2_t(s2, a2)) - alpha * logp2
+            y = r + self.gamma * (1.0 - d) * q_t
+        q1, q2 = self.q1(s, a), self.q2(s, a)
+        critic_loss = F.mse_loss(q1, y) + F.mse_loss(q2, y)
+        self.critic_opt.zero_grad()
+        critic_loss.backward()
+        self.critic_opt.step()
+
+        # The actor step needs gradients through the critics to the action, not into their weights.
+        self._critics_require_grad(False)
+        a_new, logp = self.actor.sample(s)
+        q_new = torch.min(self.q1(s, a_new), self.q2(s, a_new))
+        actor_loss = (alpha * logp - q_new).mean()
+        self.actor_opt.zero_grad()
+        actor_loss.backward()
+        self.actor_opt.step()
+        self._critics_require_grad(True)
+
+        if self.auto_alpha:
+            alpha_loss = -(self.log_alpha * (logp.detach() + self.target_entropy)).mean()
+            self.alpha_opt.zero_grad()
+            alpha_loss.backward()
+            self.alpha_opt.step()
+
+        self._polyak()
+        return {"critic_loss": critic_loss.item(), "actor_loss": actor_loss.item(),
+                "q_mean": q1.mean().item(), "entropy": -logp.mean().item(), "alpha": self.alpha}
+
+    def _critics_require_grad(self, flag: bool) -> None:
+        for p in [*self.q1.parameters(), *self.q2.parameters()]:
+            p.requires_grad_(flag)
+
+    @torch.no_grad()
+    def _polyak(self) -> None:
+        for net, tgt in ((self.q1, self.q1_t), (self.q2, self.q2_t)):
+            for p, pt in zip(net.parameters(), tgt.parameters()):
+                pt.mul_(1.0 - self.tau).add_(p, alpha=self.tau)
+
+    def state_dict(self) -> dict:
+        return {k: getattr(self, k).state_dict() for k in
+                ("actor", "q1", "q2", "q1_t", "q2_t", "actor_opt", "critic_opt")} | {
+            "log_alpha": self.log_alpha.detach().cpu()}
+
+    def load_state_dict(self, d: dict) -> None:
+        for k in ("actor", "q1", "q2", "q1_t", "q2_t", "actor_opt", "critic_opt"):
+            getattr(self, k).load_state_dict(d[k])
+        self.log_alpha.data.copy_(d["log_alpha"])

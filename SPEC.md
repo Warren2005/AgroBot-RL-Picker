@@ -142,6 +142,14 @@ YCB / scanned meshes were the roadmap's optional suggestion and are **not** used
 
 Stress-test findings (`scripts/m3_stress.py`, M3): all 300 random Stage B scenes are solvable (smallest success region: 194 px for the block, 324 px for the banana; about 6% to 29% of the action square). A small CNN trained to predict the success map from the 64×64 state picks a successful first grasp on 100% of held-out block scenes and 98% of banana scenes, so the state carries enough information (this is a supervised upper bound, not a measure of RL sample efficiency). A successful grasp point survives a 3 mm positioning error 70% of the time on the block and 51% on the banana (6 mm: 46% and 8%), so the banana demands millimetre accuracy. Objects are kept fully inside the camera view when spawned (8 px margin). Pass `appearance_seed` to make sizes/colours a function of (seed, block index) only, so training and evaluation environments see the same appearances.
 
+**M2 findings (SAC core).**
+
+- Implementation: `rl/networks.py`, `rl/replay.py`, `rl/sac.py`. Parameter counts match the hand-computed values above. During the actor step the critics' weights are frozen (gradients still flow through them to the action); this does not change the maths and saves time.
+- Speed (M4 Air, batch 64, one full update): CPU about 7 updates/s, MPS about 51. Training uses MPS. The conv encoder is the cost; the sim (about 75 attempts/s) is not the bottleneck.
+- Pendulum-v1 (vector variant, auto-alpha, 15k steps): final return about -175 on seeds 0, 1 and 2 (gate: above -200). Passed.
+- Click-the-spot toy (`envs/click_toy.py`, Eq. 11 reward, up to 20 attempts, 64x64 image state), first-try success of the deterministic policy, seed 0, 8k steps: gamma 0 = 98%, 0.5 = 94%, 0.9 = 86%, 0.99 = 77%. At gamma 0.99 it reaches only about 85% by 25k steps. **The 90% gate is met at gamma 0 and not at gamma 0.99.**
+- Likely reason (not yet proven): in a retry task a failure is not terminal and the scene does not change, so retrying is almost free in value terms. At gamma 0.99 the Q-gap between hitting now (1.5) and failing then retrying (about -0.1 + 0.99 V) is small, and the critic has to resolve it through its own bootstrapped estimate. Learning slows monotonically as gamma rises. The bootstrap code itself is checked by `test_bootstrap_reaches_discounted_value` (Q approaches 1/(1-gamma)) and `test_done_mask_blocks_bootstrap`. Consequence for M4: expect Stage A at gamma 0.99 to be slower than the toy at gamma 0; gamma 0 is a candidate named ablation (PLAN M6).
+
 ## 11. Metrics (defined up front)
 
 Per episode: return, attempts, first-attempt success. Per run: cumulative attempts to convergence, wall-clock time. Compare ratios with the paper, not raw seconds:
@@ -171,3 +179,4 @@ Every run has `seed`, `run_name` (milestone + variant, e.g. `m4_stageA_oracle_s1
 | MuJoCo depth accuracy: the renderer warns `ARB_clip_control unavailable ... depth accuracy will be limited` on this machine | Resolved (M3): with znear 0.05 / zfar 5 the render matches exact ray casting to about 1e-6 m; deprojected pixels land within 2 mm of the surface (tests). The warning is harmless. |
 | PyBullet does not build from source via pip on this machine | [open: M7] try conda-forge |
 | Base git branch is `master` (no `main`, no remote; `rl-agropicker-learning` is an unused worktree branch at the same commit) | Resolved |
+| Discount gamma = 0.99 (paper) may be too large for a near-bandit task; the M2 toy learns faster at smaller gamma | [open: named experiment at M6, and again for fruit picking]. See `docs/discount_factor.md`. |
