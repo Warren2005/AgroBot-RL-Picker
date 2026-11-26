@@ -16,7 +16,14 @@ class Config:
     phase: str = "m1"
     seed: int = 0
     # environment / loop
-    env: str = "dummy"
+    env: str = "dummy"          # "dummy" or "mujoco"
+    stage: str = "A"            # curriculum stage for env "mujoco": "A" or "B" (SPEC.md section 9)
+    detector: str = "oracle"    # "oracle" now; "yolo" from M5
+    init_from: str | None = None  # path to a final.pt whose networks start this run (Stage B <- Stage A)
+    eval_episodes: int = 100
+    memory: bool = False          # env adds the "tried here" channel (docs/stage_b_banana_options.md, option 1)
+    replay_success_boost: float = 1.0   # option 2: sampling weight multiplier for successful attempts
+    replay_attempt_decay: float = 0.0   # option 2: sampling weight is attempt^-decay (stuck scenes count less)
     episodes: int = 5
     max_attempts: int = 100
     device: str = "cpu"

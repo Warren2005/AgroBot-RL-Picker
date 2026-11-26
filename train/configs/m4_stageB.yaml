@@ -1,0 +1,13 @@
+# Stage B: block or banana, random poses, 3 to 5 distractors, 1000 episodes, started from Stage A weights.
+# init_from is filled in per seed by scripts/run_m4.py. No warm-up: the networks are already trained.
+run_name: m4_stageB_oracle_s0
+phase: m4
+seed: 0
+env: mujoco
+stage: B
+detector: oracle
+episodes: 1000
+max_attempts: 100
+device: mps
+warmup_steps: 0
+checkpoint_every: 50

@@ -7,6 +7,7 @@ On termination the returned obs is the pre-grasp state (it is masked by `done` i
 """
 from __future__ import annotations
 
+import cv2
 import gymnasium as gym
 import mujoco
 import numpy as np
@@ -22,6 +23,7 @@ from perception.oracle import OracleDetector
 from perception.state import extract_state
 
 MIN_GAP = 0.01  # spawn clearance between objects (m)
+TRIED_RADIUS_PX = 4  # radius of a "tried here" disc in the 64x64 crop (about the cup size on the banana)
 _GEOM_TYPE = int(mujoco.mjtObj.mjOBJ_GEOM)  # a plain int: comparing a numpy array to the enum object is ~100x slower
 
 
@@ -37,7 +39,8 @@ class MujocoGraspEnv(gym.Env):
 
     def __init__(self, stage: str = "B", sim: SimConfig | None = None, detector: Detector | None = None,
                  targets: tuple[str, ...] = tuple(TRAIN_TARGETS), max_attempts: int = MAX_ATTEMPTS,
-                 resample_appearance: bool = True, appearance_seed: int | None = None):
+                 resample_appearance: bool = True, appearance_seed: int | None = None,
+                 memory: bool = False):
         assert stage in ("A", "B")
         self.stage, self.sim, self.targets = stage, sim or SimConfig(), tuple(targets)
         self.max_attempts = max_attempts
@@ -46,7 +49,11 @@ class MujocoGraspEnv(gym.Env):
         # so two environments (e.g. training and evaluation) see identical appearances.
         self.appearance_seed = appearance_seed
         self.detector = detector or OracleDetector()
-        self.observation_space = spaces.Box(0, 255, shape=(64, 64, 1), dtype=np.uint8)
+        # memory=True adds a second channel: a disc at every place already tried (and missed) this episode
+        # (docs/stage_b_banana_options.md, option 1). Off by default, which is the paper's depth-only state.
+        self.memory = memory
+        self._tried: list[tuple[float, float]] = []
+        self.observation_space = spaces.Box(0, 255, shape=(64, 64, 2 if memory else 1), dtype=np.uint8)
         self.action_space = spaces.Box(-1.0, 1.0, shape=(2,), dtype=np.float32)
         self._scales: dict[str, float] = {}
         self._rgbas: dict[str, tuple] = {}
@@ -74,6 +81,15 @@ class MujocoGraspEnv(gym.Env):
         self._scales = {n: float(rng.uniform(lo, hi)) for n in SLOTS}
         self._rgbas = {n: (*rng.uniform(0.1, 1.0, 3), 1.0) for n in SLOTS}
         self._build_model()
+
+    def fast_forward_episodes(self, n: int) -> None:
+        """Act as if `n` episodes were already played (used when a run resumes from a checkpoint),
+        so the size/colour schedule continues where it left off. Needs `appearance_seed` to match."""
+        every = self.sim.resample_every
+        if self.resample_appearance and n % every:
+            self._episodes = (n // every) * every
+            self._resample_appearance()
+        self._episodes = n
 
     def _place(self, name: str, x: float, y: float, yaw: float) -> None:
         a = self._qadr[name]
@@ -131,6 +147,15 @@ class MujocoGraspEnv(gym.Env):
         bodies = np.where(seg[..., 1] == _GEOM_TYPE, self.model.geom_bodyid[np.maximum(geom, 0)], -1)
         return depth, bodies.astype(np.int32)
 
+    def _out(self, depth_obs: np.ndarray) -> np.ndarray:
+        """The observation handed to the agent: depth, plus the tried-here map when memory is on."""
+        if not self.memory:
+            return depth_obs.copy()
+        tried = np.zeros((64, 64), dtype=np.uint8)
+        for i, j in self._tried:
+            cv2.circle(tried, (int(round(i)), int(round(j))), TRIED_RADIUS_PX, 255, -1)
+        return np.concatenate([depth_obs, tried[..., None]], axis=-1)
+
     def _observe(self) -> np.ndarray:
         self._depth, self._bodies = self._render()
         mask = self._bodies == self._body[self._target]
@@ -154,9 +179,10 @@ class MujocoGraspEnv(gym.Env):
             mujoco.mj_step(self.model, self.data)
         mujoco.mj_forward(self.model, self.data)
         self._attempt = 0
+        self._tried = []
         self._obs = np.zeros((64, 64, 1), dtype=np.uint8)
         self._observe()
-        return self._obs.copy(), {"attempt": 0, "target": SLOTS[self._target].cls, "target_slot": self._target,
+        return self._out(self._obs), {"attempt": 0, "target": SLOTS[self._target].cls, "target_slot": self._target,
                                   "detected": self._det is not None}
 
     def grasp_at_pixel(self, u: float, v: float, physics: bool = True) -> tuple[bool, dict]:
@@ -194,9 +220,11 @@ class MujocoGraspEnv(gym.Env):
             success, info = self.grasp_at_pixel(u, v)
         reward = grasp_reward(success, self._attempt)
         terminated, truncated = episode_end(success, self._attempt, self.max_attempts)
-        obs = self._obs.copy()
+        if self.memory and not success and self._det is not None:
+            self._tried.append(self._crop.image_to_crop(*info["grasp_pixel"]))
+        obs = self._out(self._obs)
         if not (terminated or truncated):
-            obs = self._observe().copy()
+            obs = self._out(self._observe())
         info.update({"attempt": self._attempt, "success": success, "detected": self._det is not None})
         return obs, reward, terminated, truncated, info
 

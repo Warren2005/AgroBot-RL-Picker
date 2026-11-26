@@ -13,10 +13,10 @@ LOG_STD_MIN, LOG_STD_MAX = -20.0, 2.0
 EPS = 1e-6
 
 
-def conv_encoder() -> nn.Sequential:
+def conv_encoder(in_channels: int = 1) -> nn.Sequential:
     """64x64x1 -> 15x15x32 -> 6x6x64 -> 4x4x64 -> 1024. No padding."""
     return nn.Sequential(
-        nn.Conv2d(1, 32, 8, stride=4), nn.ReLU(),
+        nn.Conv2d(in_channels, 32, 8, stride=4), nn.ReLU(),
         nn.Conv2d(32, 64, 4, stride=2), nn.ReLU(),
         nn.Conv2d(64, 64, 3, stride=1), nn.ReLU(),
         nn.Flatten(),
@@ -26,19 +26,19 @@ def conv_encoder() -> nn.Sequential:
 ENCODER_OUT = 1024
 
 
-def _encoder(obs_dim: int | None) -> tuple[nn.Module, int]:
+def _encoder(obs_dim: int | None, in_channels: int = 1) -> tuple[nn.Module, int]:
     """obs_dim None -> image encoder; otherwise identity on a vector of that size."""
     if obs_dim is None:
-        return conv_encoder(), ENCODER_OUT
+        return conv_encoder(in_channels), ENCODER_OUT
     return nn.Identity(), obs_dim
 
 
 class Actor(nn.Module):
     """Squashed-Gaussian policy: a = tanh(mu + sigma * eps)."""
 
-    def __init__(self, act_dim: int = 2, obs_dim: int | None = None):
+    def __init__(self, act_dim: int = 2, obs_dim: int | None = None, in_channels: int = 1):
         super().__init__()
-        self.encoder, feat = _encoder(obs_dim)
+        self.encoder, feat = _encoder(obs_dim, in_channels)
         self.fc1 = nn.Linear(feat, 512)
         self.fc2 = nn.Linear(512, 64)
         self.fc3 = nn.Linear(64, 64)
@@ -71,9 +71,9 @@ def squashed_log_prob(u: torch.Tensor, mean: torch.Tensor, log_std: torch.Tensor
 class Critic(nn.Module):
     """Q(s, a). The action joins after FC1, as in Fig. 7."""
 
-    def __init__(self, act_dim: int = 2, obs_dim: int | None = None):
+    def __init__(self, act_dim: int = 2, obs_dim: int | None = None, in_channels: int = 1):
         super().__init__()
-        self.encoder, feat = _encoder(obs_dim)
+        self.encoder, feat = _encoder(obs_dim, in_channels)
         self.fc1 = nn.Linear(feat, 512)
         self.fc2 = nn.Linear(512 + act_dim, 64)
         self.fc3 = nn.Linear(64, 64)

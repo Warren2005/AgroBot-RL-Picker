@@ -16,12 +16,13 @@ from rl.networks import Actor, Critic
 class SAC:
     def __init__(self, act_dim: int = 2, obs_dim: int | None = None, *, lr: float = 1e-3,
                  gamma: float = 0.99, tau: float = 0.005, alpha: float = 0.01,
-                 auto_alpha: bool = False, device: str = "cpu"):
+                 auto_alpha: bool = False, device: str = "cpu", in_channels: int = 1):
         self.device = torch.device(device)
         self.image = obs_dim is None
         self.gamma, self.tau, self.auto_alpha = gamma, tau, auto_alpha
-        self.actor = Actor(act_dim, obs_dim).to(self.device)
-        self.q1, self.q2 = Critic(act_dim, obs_dim).to(self.device), Critic(act_dim, obs_dim).to(self.device)
+        self.actor = Actor(act_dim, obs_dim, in_channels).to(self.device)
+        self.q1, self.q2 = (Critic(act_dim, obs_dim, in_channels).to(self.device),
+                            Critic(act_dim, obs_dim, in_channels).to(self.device))
         self.q1_t, self.q2_t = copy.deepcopy(self.q1), copy.deepcopy(self.q2)
         for p in [*self.q1_t.parameters(), *self.q2_t.parameters()]:
             p.requires_grad_(False)
@@ -105,6 +106,19 @@ class SAC:
         return {k: getattr(self, k).state_dict() for k in
                 ("actor", "q1", "q2", "q1_t", "q2_t", "actor_opt", "critic_opt")} | {
             "log_alpha": self.log_alpha.detach().cpu()}
+
+    def load_networks(self, d: dict) -> None:
+        """Take only the five networks from a saved state (optimizers and alpha start fresh)."""
+        for k in ("actor", "q1", "q2", "q1_t", "q2_t"):
+            net = getattr(self, k)
+            sd = dict(d[k])
+            for name, p in net.state_dict().items():
+                src = sd[name]
+                if src.dim() == 4 and src.shape[1] < p.shape[1]:  # first conv gained input channels:
+                    padded = torch.zeros_like(p)                  # old ones copied, new ones start at zero,
+                    padded[:, :src.shape[1]] = src                # so the starting policy is unchanged
+                    sd[name] = padded
+            net.load_state_dict(sd)
 
     def load_state_dict(self, d: dict) -> None:
         for k in ("actor", "q1", "q2", "q1_t", "q2_t", "actor_opt", "critic_opt"):

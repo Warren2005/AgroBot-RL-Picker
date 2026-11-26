@@ -1,0 +1,12 @@
+# Stage A: one block at a fixed pose, no distractors, 1000 episodes (SPEC.md section 9). Paper-faithful.
+run_name: m4_stageA_oracle_s0
+phase: m4
+seed: 0
+env: mujoco
+stage: A
+detector: oracle
+episodes: 1000
+max_attempts: 100
+device: mps
+warmup_steps: 500
+checkpoint_every: 50
