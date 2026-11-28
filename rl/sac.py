@@ -10,17 +10,20 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from rl.networks import Actor, Critic
+from rl.networks import Actor, Critic, MixActor
 
 
 class SAC:
     def __init__(self, act_dim: int = 2, obs_dim: int | None = None, *, lr: float = 1e-3,
                  gamma: float = 0.99, tau: float = 0.005, alpha: float = 0.01,
-                 auto_alpha: bool = False, device: str = "cpu", in_channels: int = 1):
+                 auto_alpha: bool = False, device: str = "cpu", in_channels: int = 1,
+                 target_entropy: float | None = None, modes: int = 1):
         self.device = torch.device(device)
         self.image = obs_dim is None
         self.gamma, self.tau, self.auto_alpha = gamma, tau, auto_alpha
-        self.actor = Actor(act_dim, obs_dim, in_channels).to(self.device)
+        self.actor = (Actor(act_dim, obs_dim, in_channels) if modes == 1
+                      else MixActor(act_dim, obs_dim, in_channels, modes)).to(self.device)
+        self.modes = modes
         self.q1, self.q2 = (Critic(act_dim, obs_dim, in_channels).to(self.device),
                             Critic(act_dim, obs_dim, in_channels).to(self.device))
         self.q1_t, self.q2_t = copy.deepcopy(self.q1), copy.deepcopy(self.q2)
@@ -30,7 +33,7 @@ class SAC:
         self.critic_opt = torch.optim.Adam([*self.q1.parameters(), *self.q2.parameters()], lr=lr)
         self.log_alpha = torch.tensor(float(np.log(max(alpha, 1e-8))), device=self.device, requires_grad=auto_alpha)
         self.alpha_opt = torch.optim.Adam([self.log_alpha], lr=lr) if auto_alpha else None
-        self.target_entropy = -float(act_dim)
+        self.target_entropy = -float(act_dim) if target_entropy is None else float(target_entropy)
 
     @property
     def alpha(self) -> float:
@@ -74,9 +77,15 @@ class SAC:
 
         # The actor step needs gradients through the critics to the action, not into their weights.
         self._critics_require_grad(False)
-        a_new, logp = self.actor.sample(s)
-        q_new = torch.min(self.q1(s, a_new), self.q2(s, a_new))
-        actor_loss = (alpha * logp - q_new).mean()
+        if self.modes == 1:
+            a_new, logp = self.actor.sample(s)
+            q_new = torch.min(self.q1(s, a_new), self.q2(s, a_new))
+            actor_loss = (alpha * logp - q_new).mean()
+        else:  # exact expectation over mixture components
+            a_new, logp_k, w = self.actor.sample_each(s)
+            q_new = torch.min(self.q1(s, a_new), self.q2(s, a_new))
+            actor_loss = (w * (alpha * logp_k - q_new)).sum(-1).mean()
+            logp = (w * logp_k).sum(-1)
         self.actor_opt.zero_grad()
         actor_loss.backward()
         self.actor_opt.step()
@@ -113,7 +122,16 @@ class SAC:
             net = getattr(self, k)
             sd = dict(d[k])
             for name, p in net.state_dict().items():
+                if name not in sd:  # a head the source does not have (the mixture's weights): keep its own start
+                    sd[name] = p
+                    continue
                 src = sd[name]
+                if k == "actor" and name.split(".")[0] in ("mean", "log_std") and src.shape != p.shape:
+                    reps = p.shape[0] // src.shape[0]  # single-Gaussian head -> K copies (one per component)
+                    sd[name] = src.repeat(reps, *([1] * (src.dim() - 1)))
+                    if name.startswith("mean") and name.endswith("bias"):  # break the symmetry between components
+                        sd[name] = sd[name] + 0.5 * torch.randn_like(sd[name])
+                    continue
                 if src.dim() == 4 and src.shape[1] < p.shape[1]:  # first conv gained input channels:
                     padded = torch.zeros_like(p)                  # old ones copied, new ones start at zero,
                     padded[:, :src.shape[1]] = src                # so the starting policy is unchanged

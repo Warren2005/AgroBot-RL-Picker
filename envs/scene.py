@@ -33,11 +33,11 @@ def _sph(r):
     return lambda s, rgba: [f'<geom type="sphere" size="{_f(r*s)}" rgba="{_f(*rgba)}"/>']
 
 
-def _banana(s, rgba):
+def _banana(s, rgba, tube=BANANA_TUBE):
     """A curved tube: five capsules along a 90-degree arc, so the bounding-box centre is off the body."""
     th = np.linspace(-BANANA_HALF_ANGLE, BANANA_HALF_ANGLE, 6)
     pts = np.stack([BANANA_R * np.sin(th), BANANA_R * (1 - np.cos(th))], axis=1) * s
-    return [f'<geom type="capsule" fromto="{_f(*pts[i], 0, *pts[i+1], 0)}" size="{BANANA_TUBE*s:.6f}" '
+    return [f'<geom type="capsule" fromto="{_f(*pts[i], 0, *pts[i+1], 0)}" size="{tube*s:.6f}" '
             f'rgba="{_f(*rgba)}"/>' for i in range(5)]
 
 
@@ -76,6 +76,11 @@ def park_position(index: int) -> tuple[float, float]:
     return 3.0 + 0.5 * index, 3.0
 
 
+def rest_z(name: str, sim: SimConfig) -> float:
+    """Body-origin height on the table at scale 1 (the banana's depends on its tube radius)."""
+    return sim.banana_tube if name == "banana" else SLOTS[name].rest_z
+
+
 def build_xml(sim: SimConfig, scales: dict[str, float] | None = None, rgbas: dict[str, tuple] | None = None) -> str:
     scales, rgbas = scales or {}, rgbas or {}
     cam = np.asarray(sim.cam_pos, float)
@@ -88,8 +93,9 @@ def build_xml(sim: SimConfig, scales: dict[str, float] | None = None, rgbas: dic
     for i, (name, slot) in enumerate(SLOTS.items()):
         s = scales.get(name, 1.0)
         px, py = park_position(i)
-        geoms = "\n      ".join(slot.geoms(s, rgbas.get(name, slot.rgba)))
-        bodies.append(f'''    <body name="{name}" pos="{_f(px, py, slot.rest_z * s)}">
+        rgba = rgbas.get(name, slot.rgba)
+        geoms = "\n      ".join(_banana(s, rgba, sim.banana_tube) if name == "banana" else slot.geoms(s, rgba))
+        bodies.append(f'''    <body name="{name}" pos="{_f(px, py, rest_z(name, sim) * s)}">
       <freejoint name="{name}_j"/>
       {geoms}
     </body>''')

@@ -15,7 +15,7 @@ from gymnasium import spaces
 
 from envs.camera import PinholeCamera
 from envs.common import MAX_ATTEMPTS, episode_end, grasp_reward
-from envs.scene import DISTRACTORS, SLOTS, TRAIN_TARGETS, build_xml
+from envs.scene import DISTRACTORS, SLOTS, TRAIN_TARGETS, build_xml, rest_z
 from envs.sim_config import SimConfig
 from envs.suction import check_seal, lift_and_hold
 from perception.detector import Detection, Detector
@@ -40,7 +40,7 @@ class MujocoGraspEnv(gym.Env):
     def __init__(self, stage: str = "B", sim: SimConfig | None = None, detector: Detector | None = None,
                  targets: tuple[str, ...] = tuple(TRAIN_TARGETS), max_attempts: int = MAX_ATTEMPTS,
                  resample_appearance: bool = True, appearance_seed: int | None = None,
-                 memory: bool = False):
+                 memory: bool = False, shape_coef: float = 0.0, shape_range: float = 0.05):
         assert stage in ("A", "B")
         self.stage, self.sim, self.targets = stage, sim or SimConfig(), tuple(targets)
         self.max_attempts = max_attempts
@@ -52,6 +52,10 @@ class MujocoGraspEnv(gym.Env):
         # memory=True adds a second channel: a disc at every place already tried (and missed) this episode
         # (docs/stage_b_banana_options.md, option 1). Off by default, which is the paper's depth-only state.
         self.memory = memory
+        # shape_coef > 0 adds a near-miss reward to a failed banana attempt (experiment X3, docs/stage_b_banana_options.md):
+        # shape_coef * max(0, 1 - d / shape_range), d = distance from the grasp point to the banana's centre line.
+        # Success rewards are unchanged. Off by default, which is the paper's reward.
+        self.shape_coef, self.shape_range = shape_coef, shape_range
         self._tried: list[tuple[float, float]] = []
         self.observation_space = spaces.Box(0, 255, shape=(64, 64, 2 if memory else 1), dtype=np.uint8)
         self.action_space = spaces.Box(-1.0, 1.0, shape=(2,), dtype=np.float32)
@@ -93,7 +97,7 @@ class MujocoGraspEnv(gym.Env):
 
     def _place(self, name: str, x: float, y: float, yaw: float) -> None:
         a = self._qadr[name]
-        self.data.qpos[a:a + 3] = [x, y, SLOTS[name].rest_z * self._scales.get(name, 1.0)]
+        self.data.qpos[a:a + 3] = [x, y, rest_z(name, self.sim) * self._scales.get(name, 1.0)]
         self.data.qpos[a + 3:a + 7] = [np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)]
 
     def _in_view(self, x: float, y: float, r: float, margin: float = 8.0) -> bool:
@@ -208,6 +212,24 @@ class MujocoGraspEnv(gym.Env):
         info["reason"] = "ok" if ok else "dropped"
         return ok, info
 
+    def banana_line_distance(self, p) -> float:
+        """Distance (m, in the table plane) from a 3D point to the banana's centre line; inf if p is not finite."""
+        if not np.all(np.isfinite(p)):
+            return float("inf")
+        from envs.scene import BANANA_HALF_ANGLE, BANANA_R
+        th = np.linspace(-BANANA_HALF_ANGLE, BANANA_HALF_ANGLE, 6)
+        s = self._scales.get("banana", 1.0)
+        local = np.stack([BANANA_R * np.sin(th), BANANA_R * (1 - np.cos(th)), np.zeros(6)], axis=1) * s
+        b = self._body["banana"]
+        pts = (self.data.xmat[b].reshape(3, 3) @ local.T).T[:, :2] + self.data.xpos[b][:2]
+        q = np.asarray(p, float)[:2]
+        best = np.inf
+        for a, c in zip(pts[:-1], pts[1:]):
+            ab = c - a
+            t = np.clip(np.dot(q - a, ab) / np.dot(ab, ab), 0.0, 1.0)
+            best = min(best, float(np.linalg.norm(q - (a + t * ab))))
+        return best
+
     def step(self, action):
         action = np.asarray(action, dtype=np.float32)
         assert action.shape == (2,) and np.all(np.abs(action) <= 1.0 + 1e-6), action
@@ -219,6 +241,9 @@ class MujocoGraspEnv(gym.Env):
             u, v = action_to_pixel(action, self._det)
             success, info = self.grasp_at_pixel(u, v)
         reward = grasp_reward(success, self._attempt)
+        if self.shape_coef > 0 and not success and self._target == "banana":
+            d = self.banana_line_distance(info["grasp_point_3d"])
+            reward += self.shape_coef * max(0.0, 1.0 - d / self.shape_range)
         terminated, truncated = episode_end(success, self._attempt, self.max_attempts)
         if self.memory and not success and self._det is not None:
             self._tried.append(self._crop.image_to_crop(*info["grasp_pixel"]))

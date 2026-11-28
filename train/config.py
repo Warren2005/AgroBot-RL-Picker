@@ -24,6 +24,9 @@ class Config:
     memory: bool = False          # env adds the "tried here" channel (docs/stage_b_banana_options.md, option 1)
     replay_success_boost: float = 1.0   # option 2: sampling weight multiplier for successful attempts
     replay_attempt_decay: float = 0.0   # option 2: sampling weight is attempt^-decay (stuck scenes count less)
+    banana_tube: float = 0.018    # banana tube radius in metres (experiment X1 `thick`; design value 0.018)
+    shape_coef: float = 0.0       # X3: near-miss reward on failed banana attempts (0 = the paper's reward)
+    shape_range: float = 0.05     # X3: distance (m) from the centre line at which the near-miss reward reaches 0
     episodes: int = 5
     max_attempts: int = 100
     device: str = "cpu"
@@ -37,6 +40,8 @@ class Config:
     alpha: float = 0.01
     auto_alpha: bool = False
     warmup_steps: int = 500
+    target_entropy: float | None = None   # X4: auto-alpha target (None = -act_dim, the standard choice)
+    policy_modes: int = 1                 # X5: number of Gaussians in the actor (1 = the paper's policy)
     checkpoint_every: int = 50
     extra: dict = field(default_factory=dict)
 

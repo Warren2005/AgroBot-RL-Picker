@@ -30,6 +30,8 @@ class SimConfig:
     # depth normalization (SPEC.md section 8): clip to [near, far], scale to [0, 1], subtract median
     depth_near: float = 0.6
     depth_far: float = 1.3
+    # banana tube radius (m); 0.018 is the design value, larger is the gentler-banana experiment (SPEC section 10)
+    banana_tube: float = 0.018
     # curriculum
     stage_a_xy: tuple = (0.5, 0.0)
     n_distractors: tuple = (3, 5)

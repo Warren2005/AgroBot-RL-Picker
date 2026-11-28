@@ -49,10 +49,13 @@ def make_env(cfg: Config, evaluation: bool = False):
         return DummyGraspEnv(max_attempts=cfg.max_attempts)
     if cfg.env == "mujoco":
         from envs.mujoco_grasp import MujocoGraspEnv
+        from envs.sim_config import SimConfig
         if cfg.detector != "oracle":
             raise ValueError(f"detector '{cfg.detector}' is not available yet (YOLO arrives in M5)")
         return MujocoGraspEnv(stage=cfg.stage, max_attempts=cfg.max_attempts,
-                              appearance_seed=cfg.seed + (10_000 if evaluation else 0), memory=cfg.memory)
+                              appearance_seed=cfg.seed + (10_000 if evaluation else 0), memory=cfg.memory,
+                              sim=SimConfig(banana_tube=cfg.banana_tube), shape_coef=cfg.shape_coef,
+                              shape_range=cfg.shape_range)
     raise ValueError(f"unknown env '{cfg.env}'")
 
 
@@ -129,7 +132,8 @@ def train(cfg: Config, resume: bool = False, verbose: bool = True) -> dict:
     env = make_env(cfg)
     obs_shape = env.observation_space.shape
     sac = SAC(act_dim=2, lr=cfg.lr, gamma=cfg.gamma, tau=cfg.tau, alpha=cfg.alpha,
-              auto_alpha=cfg.auto_alpha, device=cfg.device, in_channels=obs_shape[-1])
+              auto_alpha=cfg.auto_alpha, device=cfg.device, in_channels=obs_shape[-1],
+              target_entropy=cfg.target_entropy, modes=cfg.policy_modes)
     buf = ReplayBuffer(cfg.buffer_size, obs_shape, 2, seed=cfg.seed, success_boost=cfg.replay_success_boost,
                        attempt_decay=cfg.replay_attempt_decay)
     rng = np.random.default_rng(cfg.seed + 12_345)  # warm-up actions only

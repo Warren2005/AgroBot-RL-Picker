@@ -112,3 +112,29 @@ def test_training_runs_with_memory_and_weighted_replay_from_stage_a_weights(tmp_
                      replay_attempt_decay=0.5, init_from=str(tmp_path / "a" / "final.pt"), **{**base, "warmup_steps": 0}),
               verbose=False)
     assert s["total_attempts"] >= 2
+
+
+def test_shaped_reward_gives_near_misses_credit_only_on_banana():
+    env = MujocoGraspEnv(stage="B", shape_coef=0.5, appearance_seed=1)
+    for i in range(60):
+        env.reset(seed=i)
+        if env._target == "banana":
+            break
+    assert env._target == "banana"
+    # the arc's start point is on the centre line, the far corner is nowhere near it
+    s = env._scales.get("banana", 1.0)
+    b = env._body["banana"]
+    start = env.data.xpos[b][:2]  # arc point at theta = 0 is the body origin
+    assert env.banana_line_distance(np.append(start, 0.0)) < 1e-6 + 0.03 * s
+    assert env.banana_line_distance(np.array([5.0, 5.0, 0.0])) > 1.0
+    assert env.banana_line_distance(np.array([np.nan, 0.0, 0.0])) == float("inf")
+
+    def fake(point):
+        return lambda u, v: (False, {"grasp_pixel": (u, v), "grasp_point_3d": tuple(point), "reason": "x", "tilt_deg": 0.0})
+
+    env.grasp_at_pixel = fake(np.append(start, 0.0))  # a miss right beside the centre line
+    _, r_near, *_ = env.step(np.zeros(2, dtype=np.float32))
+    assert r_near > -0.1 + 0.4
+    env.grasp_at_pixel = fake([5.0, 5.0, 0.0])  # a miss far away keeps the paper's penalty
+    _, r_far, *_ = env.step(np.zeros(2, dtype=np.float32))
+    assert abs(r_far + 0.1) < 1e-6
