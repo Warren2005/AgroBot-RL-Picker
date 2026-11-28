@@ -13,12 +13,16 @@ LOG_STD_MIN, LOG_STD_MAX = -20.0, 2.0
 EPS = 1e-6
 
 
-def conv_encoder(in_channels: int = 1) -> nn.Sequential:
-    """64x64x1 -> 15x15x32 -> 6x6x64 -> 4x4x64 -> 1024. No padding."""
+def conv_encoder(in_channels: int = 1, activation: str = "relu") -> nn.Sequential:
+    """64x64x1 -> 15x15x32 -> 6x6x64 -> 4x4x64 -> 1024. No padding.
+
+    activation "leaky" (slope 0.01) is the encoder-fix experiment: a ReLU unit whose input stays negative
+    gets no gradient and is dead for good; a leaky unit can recover (docs/encoder_fix.md)."""
+    act = nn.ReLU if activation == "relu" else (lambda: nn.LeakyReLU(0.01))
     return nn.Sequential(
-        nn.Conv2d(in_channels, 32, 8, stride=4), nn.ReLU(),
-        nn.Conv2d(32, 64, 4, stride=2), nn.ReLU(),
-        nn.Conv2d(64, 64, 3, stride=1), nn.ReLU(),
+        nn.Conv2d(in_channels, 32, 8, stride=4), act(),
+        nn.Conv2d(32, 64, 4, stride=2), act(),
+        nn.Conv2d(64, 64, 3, stride=1), act(),
         nn.Flatten(),
     )
 
@@ -26,19 +30,27 @@ def conv_encoder(in_channels: int = 1) -> nn.Sequential:
 ENCODER_OUT = 1024
 
 
-def _encoder(obs_dim: int | None, in_channels: int = 1) -> tuple[nn.Module, int]:
+def _encoder(obs_dim: int | None, in_channels: int = 1, activation: str = "relu") -> tuple[nn.Module, int]:
     """obs_dim None -> image encoder; otherwise identity on a vector of that size."""
     if obs_dim is None:
-        return conv_encoder(in_channels), ENCODER_OUT
+        return conv_encoder(in_channels, activation), ENCODER_OUT
     return nn.Identity(), obs_dim
 
 
-class Actor(nn.Module):
+class _HasEncoder(nn.Module):
+    def features(self, obs: torch.Tensor) -> torch.Tensor:
+        f = self.encoder(obs)
+        return f.detach() if self.detach_encoder else f
+
+
+class Actor(_HasEncoder):
     """Squashed-Gaussian policy: a = tanh(mu + sigma * eps)."""
 
-    def __init__(self, act_dim: int = 2, obs_dim: int | None = None, in_channels: int = 1):
+    def __init__(self, act_dim: int = 2, obs_dim: int | None = None, in_channels: int = 1,
+                 activation: str = "relu"):
         super().__init__()
-        self.encoder, feat = _encoder(obs_dim, in_channels)
+        self.encoder, feat = _encoder(obs_dim, in_channels, activation)
+        self.detach_encoder = False  # True when the encoder is shared and trained by the critic only
         self.fc1 = nn.Linear(feat, 512)
         self.fc2 = nn.Linear(512, 64)
         self.fc3 = nn.Linear(64, 64)
@@ -46,7 +58,7 @@ class Actor(nn.Module):
         self.log_std = nn.Linear(64, act_dim)
 
     def forward(self, obs: torch.Tensor):
-        h = torch.relu(self.fc1(self.encoder(obs)))
+        h = torch.relu(self.fc1(self.features(obs)))
         h = torch.relu(self.fc2(h))
         h = torch.relu(self.fc3(h))
         return self.mean(h), self.log_std(h).clamp(LOG_STD_MIN, LOG_STD_MAX)
@@ -77,14 +89,16 @@ def mixture_log_prob(u: torch.Tensor, mean: torch.Tensor, log_std: torch.Tensor,
     return torch.logsumexp(torch.log_softmax(logits, -1).unsqueeze(1) + gauss, dim=-1)
 
 
-class MixActor(nn.Module):
+class MixActor(_HasEncoder):
     """Mixture of K squashed Gaussians: a = tanh(u), u ~ sum_k w_k N(mean_k, std_k). Can aim at several
     separate places at once, which one Gaussian cannot (experiment X5, docs/stage_b_banana_options.md)."""
 
-    def __init__(self, act_dim: int = 2, obs_dim: int | None = None, in_channels: int = 1, modes: int = 3):
+    def __init__(self, act_dim: int = 2, obs_dim: int | None = None, in_channels: int = 1, modes: int = 3,
+                 activation: str = "relu"):
         super().__init__()
         self.modes, self.act_dim = modes, act_dim
-        self.encoder, feat = _encoder(obs_dim, in_channels)
+        self.encoder, feat = _encoder(obs_dim, in_channels, activation)
+        self.detach_encoder = False  # True when the encoder is shared and trained by the critic only
         self.fc1 = nn.Linear(feat, 512)
         self.fc2 = nn.Linear(512, 64)
         self.fc3 = nn.Linear(64, 64)
@@ -95,7 +109,7 @@ class MixActor(nn.Module):
         nn.init.zeros_(self.logit.bias)  # equal weights to start
 
     def forward(self, obs: torch.Tensor):
-        h = torch.relu(self.fc1(self.encoder(obs)))
+        h = torch.relu(self.fc1(self.features(obs)))
         h = torch.relu(self.fc2(h))
         h = torch.relu(self.fc3(h))
         b = h.shape[0]
@@ -126,12 +140,14 @@ class MixActor(nn.Module):
         return a, mixture_log_prob(u, mean, log_std, logits) - self._squash_correction(a), torch.softmax(logits, -1)
 
 
-class Critic(nn.Module):
+class Critic(_HasEncoder):
     """Q(s, a). The action joins after FC1, as in Fig. 7."""
 
-    def __init__(self, act_dim: int = 2, obs_dim: int | None = None, in_channels: int = 1):
+    def __init__(self, act_dim: int = 2, obs_dim: int | None = None, in_channels: int = 1,
+                 activation: str = "relu"):
         super().__init__()
-        self.encoder, feat = _encoder(obs_dim, in_channels)
+        self.encoder, feat = _encoder(obs_dim, in_channels, activation)
+        self.detach_encoder = False  # True when the encoder is shared and trained by the critic only
         self.fc1 = nn.Linear(feat, 512)
         self.fc2 = nn.Linear(512 + act_dim, 64)
         self.fc3 = nn.Linear(64, 64)
@@ -139,7 +155,7 @@ class Critic(nn.Module):
 
     def forward(self, obs: torch.Tensor, act: torch.Tensor) -> torch.Tensor:
         """act [B, A] gives Q [B]; act [B, K, A] scores K actions per state (one encoder pass) and gives [B, K]."""
-        h = torch.relu(self.fc1(self.encoder(obs)))
+        h = torch.relu(self.fc1(self.features(obs)))
         if act.dim() == 3:
             h = h.unsqueeze(1).expand(-1, act.shape[1], -1)
         h = torch.relu(self.fc2(torch.cat([h, act], dim=-1)))

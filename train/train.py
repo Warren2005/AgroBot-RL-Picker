@@ -55,8 +55,17 @@ def make_env(cfg: Config, evaluation: bool = False):
         return MujocoGraspEnv(stage=cfg.stage, max_attempts=cfg.max_attempts,
                               appearance_seed=cfg.seed + (10_000 if evaluation else 0), memory=cfg.memory,
                               sim=SimConfig(banana_tube=cfg.banana_tube), shape_coef=cfg.shape_coef,
-                              shape_range=cfg.shape_range)
+                              shape_range=cfg.shape_range,
+                              **({"targets": tuple(cfg.targets)} if cfg.targets else {}))
     raise ValueError(f"unknown env '{cfg.env}'")
+
+
+def make_sac(cfg: Config, in_channels: int, device: str | None = None) -> SAC:
+    """The agent a config describes. Evaluation scripts use this too, so they rebuild the same network."""
+    return SAC(act_dim=2, lr=cfg.lr, gamma=cfg.gamma, tau=cfg.tau, alpha=cfg.alpha, auto_alpha=cfg.auto_alpha,
+               device=device or cfg.device, in_channels=in_channels, target_entropy=cfg.target_entropy,
+               modes=cfg.policy_modes, obs_scale=cfg.obs_scale, shared_encoder=cfg.shared_encoder,
+               activation=cfg.activation, encoder_lr_mult=cfg.encoder_lr_mult)
 
 
 def dry_run(cfg: Config) -> dict:
@@ -131,9 +140,7 @@ def train(cfg: Config, resume: bool = False, verbose: bool = True) -> dict:
     cfg.save(run_dir / "config.yaml")
     env = make_env(cfg)
     obs_shape = env.observation_space.shape
-    sac = SAC(act_dim=2, lr=cfg.lr, gamma=cfg.gamma, tau=cfg.tau, alpha=cfg.alpha,
-              auto_alpha=cfg.auto_alpha, device=cfg.device, in_channels=obs_shape[-1],
-              target_entropy=cfg.target_entropy, modes=cfg.policy_modes)
+    sac = make_sac(cfg, obs_shape[-1])
     buf = ReplayBuffer(cfg.buffer_size, obs_shape, 2, seed=cfg.seed, success_boost=cfg.replay_success_boost,
                        attempt_decay=cfg.replay_attempt_decay)
     rng = np.random.default_rng(cfg.seed + 12_345)  # warm-up actions only

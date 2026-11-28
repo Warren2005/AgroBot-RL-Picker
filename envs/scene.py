@@ -33,6 +33,18 @@ def _sph(r):
     return lambda s, rgba: [f'<geom type="sphere" size="{_f(r*s)}" rgba="{_f(*rgba)}"/>']
 
 
+def _ell(rx, ry, rz):
+    return lambda s, rgba: [f'<geom type="ellipsoid" size="{_f(rx*s, ry*s, rz*s)}" rgba="{_f(*rgba)}"/>']
+
+
+def _pear(s, rgba):
+    """A pear lying on its side: a body lobe (r 3.5 cm) and a neck lobe (r 2.2 cm) along x, both on the table."""
+    return [f'<geom type="sphere" size="{0.035*s:.6f}" rgba="{_f(*rgba)}"/>',
+            f'<geom type="sphere" pos="{_f(0.042*s, 0, -0.013*s)}" size="{0.022*s:.6f}" rgba="{_f(*rgba)}"/>',
+            f'<geom type="capsule" fromto="{_f(0.01*s, 0, -0.004*s, 0.035*s, 0, -0.011*s)}" size="{0.024*s:.6f}" '
+            f'rgba="{_f(*rgba)}"/>']
+
+
 def _banana(s, rgba, tube=BANANA_TUBE):
     """A curved tube: five capsules along a 90-degree arc, so the bounding-box centre is off the body."""
     th = np.linspace(-BANANA_HALF_ANGLE, BANANA_HALF_ANGLE, 6)
@@ -55,7 +67,7 @@ SLOTS: dict[str, Slot] = {s.name: s for s in [
     # RL training targets (paper)
     Slot("block", "block", _box(0.03, 0.03, 0.03), 0.03, 0.0425, (0.85, 0.2, 0.2, 1)),
     Slot("banana", "banana", _banana, BANANA_TUBE, 0.125, (0.95, 0.85, 0.2, 1)),
-    # held-out objects (never used in RL training)
+    # the paper's held-out objects (never used in its RL training)
     Slot("apple", "apple", _sph(0.04), 0.04, 0.04, (0.8, 0.1, 0.1, 1)),
     Slot("orange", "orange", _sph(0.035), 0.035, 0.035, (0.95, 0.5, 0.1, 1)),
     Slot("cup", "cup", _cyl(0.035, 0.045), 0.045, 0.035, (0.9, 0.9, 0.9, 1)),  # rim down: flat base up
@@ -66,10 +78,16 @@ SLOTS: dict[str, Slot] = {s.name: s for s in [
     Slot("d_cyl1", "distractor", _cyl(0.03, 0.02), 0.02, 0.03, (0.2, 0.7, 0.7, 1)),
     Slot("d_sph0", "distractor", _sph(0.03), 0.03, 0.03, (0.9, 0.6, 0.7, 1)),
     Slot("d_sph1", "distractor", _sph(0.025), 0.025, 0.025, (0.5, 0.5, 0.9, 1)),
+    # extra crop-like shapes for the AgroBot direction (docs/encoder_fix.md, "Crops"). Kept last so the
+    # size draws, body ids and parking spots of every earlier object, and so every earlier scene, are unchanged.
+    Slot("tomato", "tomato", _ell(0.034, 0.034, 0.027), 0.027, 0.034, (0.85, 0.15, 0.1, 1)),  # oblate
+    Slot("lemon", "lemon", _ell(0.045, 0.031, 0.031), 0.031, 0.045, (0.95, 0.9, 0.2, 1)),     # prolate, lying
+    Slot("pear", "pear", _pear, 0.035, 0.066, (0.6, 0.8, 0.2, 1)),
 ]}
 DISTRACTORS = [n for n, s in SLOTS.items() if s.cls == "distractor"]
 TRAIN_TARGETS = ["block", "banana"]
 HELD_OUT = ["apple", "orange", "cup"]
+CROPS = ["apple", "orange", "tomato", "lemon", "pear"]
 
 
 def park_position(index: int) -> tuple[float, float]:

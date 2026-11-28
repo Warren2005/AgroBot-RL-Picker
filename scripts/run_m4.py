@@ -2,6 +2,8 @@
 
     python scripts/run_m4.py --seed 0
     python scripts/run_m4.py --seed 0 --tag g0 --set gamma=0     # a named variant
+    python scripts/run_m4.py --seed 0 --tag sclk --a-config m4_stageA_sclk.yaml --b-config m4_stageB_sclk.yaml
+    python scripts/run_m4.py --seed 0 --tag crops --a-tag sclk --stages B --b-config m4_stageB_crops.yaml
 """
 import argparse
 import sys
@@ -24,6 +26,8 @@ def main() -> None:
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     ap.add_argument("--stages", default="AB")
     ap.add_argument("--a-tag", default=None, help="tag of the Stage A run to start Stage B from (default: none)")
+    ap.add_argument("--a-config", default="m4_stageA.yaml", help="Stage A config in train/configs")
+    ap.add_argument("--b-config", default="m4_stageB.yaml", help="Stage B config in train/configs")
     args = ap.parse_args()
     extra = {k: yaml.safe_load(v) for k, v in (kv.split("=", 1) for kv in args.set)}
     tag = f"_{args.tag}" if args.tag else ""
@@ -32,11 +36,11 @@ def main() -> None:
     b_name = f"m4_stageB_oracle{tag}_s{args.seed}"
     log_dir = extra.get("log_dir", "runs")
     if "A" in args.stages:
-        cfg = Config.from_yaml(CONFIGS / "m4_stageA.yaml", {"seed": args.seed, "run_name": a_name, **extra})
+        cfg = Config.from_yaml(CONFIGS / args.a_config, {"seed": args.seed, "run_name": a_name, **extra})
         train(cfg, resume=True)
     if "B" in args.stages:
         init = str(Path(log_dir) / a_name / "final.pt")
-        cfg = Config.from_yaml(CONFIGS / "m4_stageB.yaml",
+        cfg = Config.from_yaml(CONFIGS / args.b_config,
                                {"seed": args.seed, "run_name": b_name, "init_from": init, **extra})
         train(cfg, resume=True)
 

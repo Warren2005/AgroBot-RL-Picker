@@ -1,0 +1,17 @@
+# Stage B with the encoder fix on five targets (block, banana, apple, orange, pear), 1500 episodes so each
+# target gets about 300; tomato, lemon and cup stay held out. Started from m4_stageA_sclk weights.
+# Deviation from the paper, whose RL targets are block and banana only (docs/encoder_fix.md, "Crops").
+run_name: m4_stageB_oracle_crops_s0
+phase: m4
+seed: 0
+env: mujoco
+stage: B
+detector: oracle
+episodes: 1500
+max_attempts: 100
+device: mps
+warmup_steps: 0
+checkpoint_every: 50
+obs_scale: 32
+activation: leaky
+targets: [block, banana, apple, orange, pear]

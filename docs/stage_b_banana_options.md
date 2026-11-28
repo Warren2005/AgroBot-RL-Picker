@@ -166,3 +166,10 @@ Implications:
 ## X6 `mixmemwarm` (mixture + memory + warm-up), results
 
 Last-200 attempts 6.8 / 4.3 / 5.7 (capped 5 / 3 / 0), banana eval attempts 7.7 / 7.0 / 15.2, block eval 1.8 / 1.7 / 1.0. Block first-try success is 79%, 100%, 100%. The banana is worse than plain `mix` (2.7 / 3.0 / 4.5, banana eval 3.5 / 2.8 / 8.7): first-attempt banana hit rate 24 / 37 / 17% against 31 / 45 / 36%, with 9 to 16 of 24 scenes stuck. The block improved on two of three seeds. Net: not better than `mix` overall. The first-attempt measure leaves the memory channel empty, so it understates what memory does on retries; the rollout numbers above include it.
+
+## Outcome (2026-11-28)
+The banana's failure was not the banana: every network here was image-blind (dead encoders). With the encoder
+fix (`docs/encoder_fix.md`, `sclk`), plain Stage B passes its gate on 3 of 3 seeds and the banana is aimed at
+directly (most likely action hits 69-75% of unseen banana scenes, against 0% for the box centre). None of the
+options in this document are needed for that; they remain available as config switches.
+

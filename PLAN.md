@@ -53,6 +53,7 @@ Each milestone ends with a gate that is run and reported honestly. Do not start 
 - Stage A: fixed-pose block, 1000 episodes, 3 seeds.
 - Stage B: initialise from Stage A; block and banana targets plus 3 to 5 distractors; size/colour resample every 100 episodes.
 - **Gate:** Stage A converges within about 200 episodes; Stage B averages under 2 attempts per episode over the last 200 episodes on at least 2 of 3 seeds.
+- **Status (2026-11-28):** Stage A passes. Stage B fails with the paper-faithful networks (encoders go image-blind) and passes on 3 of 3 seeds with the encoder fix `sclk` (input scaling plus leaky encoder; `docs/encoder_fix.md`, a named deviation). The `crops` runs add apple, orange and pear as targets for the AgroBot direction. Later milestones unchanged; M5 onward use the `sclk` configuration, with the paper-faithful one kept as a comparison.
 
 ### M5: YOLO in the loop (about 3 to 5 days). Starts as soon as M3 is done; runs alongside M4.
 - Synthetic dataset: 3,000 to 5,000 rendered scenes with masks-derived YOLO labels, 15% validation. All classes for the detector.

@@ -23,8 +23,8 @@ import torch
 
 from envs.mujoco_grasp import MujocoGraspEnv, action_to_pixel
 from envs.sim_config import SimConfig
-from rl.sac import SAC
 from train.config import Config
+from train.train import make_sac
 
 CAP = 100
 
@@ -44,7 +44,7 @@ def expected_attempts(p: float, floor: float) -> float:
 
 def run(run_dir: str, scenes: int = 24, samples: int = 150) -> dict:
     cfg = Config.from_yaml(Path(run_dir) / "config.yaml")
-    sac = SAC(device="cpu", in_channels=2 if cfg.memory else 1, modes=cfg.policy_modes)
+    sac = make_sac(cfg, 2 if cfg.memory else 1, device="cpu")
     sac.load_networks(torch.load(Path(run_dir) / "final.pt", weights_only=False))
     env = MujocoGraspEnv(stage="B", appearance_seed=900 + cfg.seed, memory=cfg.memory,
                           sim=SimConfig(banana_tube=cfg.banana_tube))

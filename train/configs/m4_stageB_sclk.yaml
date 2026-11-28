@@ -1,0 +1,15 @@
+# Stage B with the encoder fix (docs/encoder_fix.md), block and banana, started from m4_stageA_sclk weights.
+# Gate met on 3 of 3 seeds. Otherwise identical to m4_stageB.yaml.
+run_name: m4_stageB_oracle_sclk_s0
+phase: m4
+seed: 0
+env: mujoco
+stage: B
+detector: oracle
+episodes: 1000
+max_attempts: 100
+device: mps
+warmup_steps: 0
+checkpoint_every: 50
+obs_scale: 32
+activation: leaky

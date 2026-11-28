@@ -27,6 +27,7 @@ class Config:
     banana_tube: float = 0.018    # banana tube radius in metres (experiment X1 `thick`; design value 0.018)
     shape_coef: float = 0.0       # X3: near-miss reward on failed banana attempts (0 = the paper's reward)
     shape_range: float = 0.05     # X3: distance (m) from the centre line at which the near-miss reward reaches 0
+    targets: list | None = None   # Stage B target objects (None = the paper's block and banana)
     episodes: int = 5
     max_attempts: int = 100
     device: str = "cpu"
@@ -42,6 +43,11 @@ class Config:
     warmup_steps: int = 500
     target_entropy: float | None = None   # X4: auto-alpha target (None = -act_dim, the standard choice)
     policy_modes: int = 1                 # X5: number of Gaussians in the actor (1 = the paper's policy)
+    # encoder fix (docs/encoder_fix.md); defaults are the paper's
+    obs_scale: float | None = None        # None: obs / 255; a number: (obs - 127.5) / obs_scale
+    shared_encoder: bool = False          # one critic-trained encoder, actor reads detached features
+    activation: str = "relu"              # "relu" or "leaky" in the conv encoder
+    encoder_lr_mult: float = 1.0          # encoder learning rate = lr * this
     checkpoint_every: int = 50
     extra: dict = field(default_factory=dict)
 

@@ -1,0 +1,15 @@
+# Stage A with the encoder fix (docs/encoder_fix.md): input (obs - 127.5) / 32 and a leaky conv encoder.
+# Otherwise identical to m4_stageA.yaml.
+run_name: m4_stageA_oracle_sclk_s0
+phase: m4
+seed: 0
+env: mujoco
+stage: A
+detector: oracle
+episodes: 1000
+max_attempts: 100
+device: mps
+warmup_steps: 500
+checkpoint_every: 50
+obs_scale: 32
+activation: leaky

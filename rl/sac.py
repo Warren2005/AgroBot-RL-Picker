@@ -17,20 +17,48 @@ class SAC:
     def __init__(self, act_dim: int = 2, obs_dim: int | None = None, *, lr: float = 1e-3,
                  gamma: float = 0.99, tau: float = 0.005, alpha: float = 0.01,
                  auto_alpha: bool = False, device: str = "cpu", in_channels: int = 1,
-                 target_entropy: float | None = None, modes: int = 1):
+                 target_entropy: float | None = None, modes: int = 1,
+                 obs_scale: float | None = None, shared_encoder: bool = False, activation: str = "relu",
+                 encoder_lr_mult: float = 1.0):
+        """obs_scale, shared_encoder, activation and encoder_lr_mult are the encoder-fix switches
+        (docs/encoder_fix.md). Defaults are the paper's: obs / 255 input, one encoder per network, ReLU."""
         self.device = torch.device(device)
         self.image = obs_dim is None
         self.gamma, self.tau, self.auto_alpha = gamma, tau, auto_alpha
-        self.actor = (Actor(act_dim, obs_dim, in_channels) if modes == 1
-                      else MixActor(act_dim, obs_dim, in_channels, modes)).to(self.device)
+        self.obs_scale = obs_scale
+        self.actor = (Actor(act_dim, obs_dim, in_channels, activation) if modes == 1
+                      else MixActor(act_dim, obs_dim, in_channels, modes, activation)).to(self.device)
         self.modes = modes
-        self.q1, self.q2 = (Critic(act_dim, obs_dim, in_channels).to(self.device),
-                            Critic(act_dim, obs_dim, in_channels).to(self.device))
+        self.q1, self.q2 = (Critic(act_dim, obs_dim, in_channels, activation).to(self.device),
+                            Critic(act_dim, obs_dim, in_channels, activation).to(self.device))
+        self.shared_encoder = shared_encoder and self.image
+        if self.shared_encoder:
+            # One encoder for all three online networks, trained by the critic loss only; the actor reads
+            # detached features (as in SAC-AE / DrQ). Each target critic keeps its own Polyak copy.
+            self.q2.encoder = self.q1.encoder
+            self.actor.encoder = self.q1.encoder
+            self.actor.detach_encoder = True
         self.q1_t, self.q2_t = copy.deepcopy(self.q1), copy.deepcopy(self.q2)
         for p in [*self.q1_t.parameters(), *self.q2_t.parameters()]:
             p.requires_grad_(False)
-        self.actor_opt = torch.optim.Adam(self.actor.parameters(), lr=lr)
-        self.critic_opt = torch.optim.Adam([*self.q1.parameters(), *self.q2.parameters()], lr=lr)
+        enc_ids = {id(p) for net in (self.actor, self.q1, self.q2) for p in net.encoder.parameters()}
+
+        def groups(params):
+            seen, enc, rest = set(), [], []
+            for p in params:
+                if id(p) in seen:
+                    continue
+                seen.add(id(p))
+                (enc if id(p) in enc_ids else rest).append(p)
+            out = [{"params": rest, "lr": lr}]
+            if enc:
+                out.append({"params": enc, "lr": lr * encoder_lr_mult})
+            return out
+
+        actor_params = [p for n, p in self.actor.named_parameters()
+                        if not (self.shared_encoder and n.startswith("encoder."))]
+        self.actor_opt = torch.optim.Adam(groups(actor_params), lr=lr)
+        self.critic_opt = torch.optim.Adam(groups([*self.q1.parameters(), *self.q2.parameters()]), lr=lr)
         self.log_alpha = torch.tensor(float(np.log(max(alpha, 1e-8))), device=self.device, requires_grad=auto_alpha)
         self.alpha_opt = torch.optim.Adam([self.log_alpha], lr=lr) if auto_alpha else None
         self.target_entropy = -float(act_dim) if target_entropy is None else float(target_entropy)
@@ -44,7 +72,9 @@ class SAC:
         x = torch.as_tensor(obs, device=self.device)
         if not self.image:
             return x.float()
-        x = x.float() / 255.0
+        # paper default: obs / 255 (inputs near 0.5, objects a few tens of levels away). obs_scale centres on
+        # the median level (127.5) and divides by obs_scale, so a 6 cm block top is about +/-1.
+        x = x.float() / 255.0 if self.obs_scale is None else (x.float() - 127.5) / self.obs_scale
         if x.dim() == 3:
             x = x.unsqueeze(0)
         return x.permute(0, 3, 1, 2)

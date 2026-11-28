@@ -21,3 +21,15 @@ Stage B gate (under 2 mean attempts, last 200, at least 2 of 3 seeds): not met b
 | `m4_stageB_oracle_mix` | `policy_modes=3` (mixture of 3 Gaussians) | 2.7/3.0/4.5 |
 | `m4_stageB_oracle_mixmemwarm` | `policy_modes=3`, `memory=true`, `warmup_steps=500` | 6.8/4.3/5.7 |
 | `diag_fromA_{20,60,150}`, `diag_fresh_150` | Stage B from Stage A for 20/60/150 episodes; and from a fresh network for 150 (encoder-death diagnosis, seed 0) | not a performance run |
+| `m4_stageB_oracle_ctl` | baseline rerun on current code (control) | 8.52 (seed 0); identical to the M4 baseline |
+| `m4_stage{A,B}_oracle_{sc,sh,shsc,lk,shsclk}` | encoder-fix round 1 (seed 0): `obs_scale=32`, `shared_encoder`, both, `activation=leaky`, all three | 2.32 / 1.28 / 2.85 / 3.52 / 4.09 |
+| `m4_stage{A,B}_oracle_{sh,sc}` s1, s2 | round 2 | sh 10.26 / 7.83 (encoders died); sc 1.43 / 24.41 |
+| `m4_stageB_oracle_shB` s1, s2 | shared encoder, Stage B from a fresh network (no Stage A), warm-up 500 | 7.88 / 7.23 (encoders died) |
+| `m4_stage{A,B}_oracle_lk` s1, s2 | leaky encoder | 4.54 / 6.72 (features collapsed) |
+| `m4_stage{A,B}_oracle_sclk` | `m4_stageA_sclk.yaml`, `m4_stageB_sclk.yaml` (obs_scale 32 + leaky) | **1.68/1.66/1.65 (Stage B gate met)** |
+| `m4_stageB_oracle_crops` | `m4_stageB_crops.yaml` (sclk, 5 targets, 1500 episodes), from `sclk` Stage A | 1.73/1.55/1.45 |
+| `m4_stageB_oracle_cropsmix` | crops + `policy_modes=3` | 1.79/1.32/1.48 |
+| `m4_stageB_oracle_cropsg5` | crops + `gamma=0.5` | 1.67/1.90/2.07 |
+
+Encoder-fix evaluation per run: `health.json` (`eval/encoder_health.py`) and `per_target.json` (`eval/per_target.py`) in each run directory.
+
