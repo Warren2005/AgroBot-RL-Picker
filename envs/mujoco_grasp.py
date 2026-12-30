@@ -15,7 +15,7 @@ from gymnasium import spaces
 
 from envs.camera import PinholeCamera
 from envs.common import MAX_ATTEMPTS, episode_end, grasp_reward
-from envs.scene import DISTRACTORS, SLOTS, TRAIN_TARGETS, build_xml, rest_z
+from envs.scene import DISTRACTORS, SLOTS, TRAIN_TARGETS, appearance_rgba, build_xml, rest_z
 from envs.sim_config import SimConfig
 from envs.suction import check_seal, lift_and_hold
 from perception.detector import Detection, Detector
@@ -83,7 +83,7 @@ class MujocoGraspEnv(gym.Env):
         rng = (np.random.default_rng([self.appearance_seed, self._episodes // self.sim.resample_every])
                if self.appearance_seed is not None else self.np_random)
         self._scales = {n: float(rng.uniform(lo, hi)) for n in SLOTS}
-        self._rgbas = {n: (*rng.uniform(0.1, 1.0, 3), 1.0) for n in SLOTS}
+        self._rgbas = {n: appearance_rgba(n, rng.uniform(0.1, 1.0, 3)) for n in SLOTS}
         self._build_model()
 
     def fast_forward_episodes(self, n: int) -> None:
@@ -118,6 +118,11 @@ class MujocoGraspEnv(gym.Env):
         target = str(rng.choice(self.targets))
         n_d = int(rng.integers(self.sim.n_distractors[0], self.sim.n_distractors[1] + 1))
         names = [target] + list(rng.choice(DISTRACTORS, size=min(n_d, len(DISTRACTORS)), replace=False))
+        return self.random_layout(names, rng), target
+
+    def random_layout(self, names: list[str], rng: np.random.Generator) -> list[tuple]:
+        """Random non-overlapping (name, x, y, yaw) poses, each object fully in view. Also used by the
+        detector dataset generator (scripts/make_yolo_dataset.py) to place several target classes at once."""
         (x0, x1), (y0, y1) = self.sim.workspace_x, self.sim.workspace_y
         for _ in range(200):
             placed = []
@@ -132,7 +137,7 @@ class MujocoGraspEnv(gym.Env):
                 else:
                     break
             if len(placed) == len(names):
-                return [(n, x, y, yaw) for n, x, y, yaw, _ in placed], target
+                return [(n, x, y, yaw) for n, x, y, yaw, _ in placed]
         raise RuntimeError("could not place objects without overlap")
 
     # ----- observation -----------------------------------------------------------------------
@@ -151,6 +156,12 @@ class MujocoGraspEnv(gym.Env):
         bodies = np.where(seg[..., 1] == _GEOM_TYPE, self.model.geom_bodyid[np.maximum(geom, 0)], -1)
         return depth, bodies.astype(np.int32)
 
+    def render_rgb(self) -> np.ndarray:
+        """Colour image (H, W, 3) uint8 from the fixed camera: the detector's input (YOLO)."""
+        r = self._renderer
+        r.update_scene(self.data, camera="cam")
+        return r.render().copy()
+
     def _out(self, depth_obs: np.ndarray) -> np.ndarray:
         """The observation handed to the agent: depth, plus the tried-here map when memory is on."""
         if not self.memory:
@@ -163,7 +174,8 @@ class MujocoGraspEnv(gym.Env):
     def _observe(self) -> np.ndarray:
         self._depth, self._bodies = self._render()
         mask = self._bodies == self._body[self._target]
-        self._det = self.detector.detect(None, SLOTS[self._target].cls, target_mask=mask)
+        rgb = self.render_rgb() if getattr(self.detector, "needs_rgb", False) else None
+        self._det = self.detector.detect(rgb, SLOTS[self._target].cls, target_mask=mask)
         if self._det is not None:
             self._obs, self._crop = extract_state(self._depth, self._det, self.sim)
         return self._obs

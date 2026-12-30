@@ -5,6 +5,7 @@ The paper's V-REP object models are unspecified, so every object is built from M
 """
 from __future__ import annotations
 
+import colorsys
 from dataclasses import dataclass
 from typing import Callable
 
@@ -88,6 +89,36 @@ DISTRACTORS = [n for n, s in SLOTS.items() if s.cls == "distractor"]
 TRAIN_TARGETS = ["block", "banana"]
 HELD_OUT = ["apple", "orange", "cup"]
 CROPS = ["apple", "orange", "tomato", "lemon", "pear"]
+
+
+# Natural colour ranges for the fruit classes, as one or more (hue centre, hue half-range) modes on the [0, 1)
+# hue circle
+# (PLAN.md M5; SPEC.md section 10). Colours never reach the policy (it sees depth only); they matter for the
+# detector, which could not tell same-sized spheres apart if an apple could be any colour.
+# Block, cup and distractors keep fully random colours.
+NATURAL_HUE = {
+    "banana": (0.14, 0.025),
+    "lemon": (0.155, 0.02),
+    "apple": [(0.99, 0.035), (0.25, 0.04)],  # red or green; never orange (M5: an orange-hued apple of orange
+                                             # size was indistinguishable from an orange, docs/m5_yolo.md)
+    "orange": (0.075, 0.015),
+    "tomato": (0.0, 0.025),
+    "pear": (0.2, 0.04),
+}
+
+
+def appearance_rgba(name: str, u: np.ndarray) -> tuple:
+    """Colour for one object from three uniform draws u in [0.1, 1.0] (the same draws as fully random RGB,
+    so switching colour models never changes any other random draw)."""
+    if name not in NATURAL_HUE:
+        return (*u, 1.0)
+    t = (np.asarray(u, float) - 0.1) / 0.9
+    modes = NATURAL_HUE[name] if isinstance(NATURAL_HUE[name], list) else [NATURAL_HUE[name]]
+    k = min(int(t[0] * len(modes)), len(modes) - 1)  # the first draw picks the mode, then the hue inside it
+    centre, half = modes[k]
+    h = t[0] * len(modes) - k
+    rgb = colorsys.hsv_to_rgb((centre + (2 * h - 1) * half) % 1.0, 0.55 + 0.45 * t[1], 0.45 + 0.55 * t[2])
+    return (*rgb, 1.0)
 
 
 def park_position(index: int) -> tuple[float, float]:

@@ -60,6 +60,7 @@ Each milestone ends with a gate that is run and reported honestly. Do not start 
 - Fine-tune a pretrained YOLO nano/small from COCO weights (try `device="mps"`, fall back to CPU).
 - `YoloDetector` behind the same `Detector` interface as the oracle; config flag switches.
 - **Gate:** mAP@0.5 above 0.9 per class in sim; scripted-grasp success with YOLO boxes within 5 points of oracle. Then rerun Stage B with YOLO: the "full system" policy.
+- **Status (2026-11-28):** gate met. YOLO11n (`m5_yolo11n_v2`): mAP@0.5 0.990 to 0.995 per class; box-centre grasp within 2 points of the oracle for every object. Full system (Stage B with YOLO, `sclk`): 1.52 / 1.53 / 2.94 last-200 attempts (2 of 3 under 2); crops 1.51 / 2.48 / 1.76. Known limitation: small apples are sometimes taken for distractor balls, and in fast mode a missed detection runs the episode to the cap. `docs/m5_yolo.md`.
 
 ### M6: Ablations, Table 2 (about 3 to 5 days, mostly run time)
 - Pre_Train, No_Pre_Train, Without_YOLO (whole depth image, whole-image action, capped at 1000 episodes), 3 seeds each.

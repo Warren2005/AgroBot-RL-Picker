@@ -1,0 +1,15 @@
+# M5 full system on the crops setup: m4_stageB_crops with the fine-tuned YOLO in the loop.
+run_name: m5_stageB_yolo_crops_s0
+phase: m5
+seed: 0
+env: mujoco
+stage: B
+detector: yolo
+episodes: 1500
+max_attempts: 100
+device: mps
+warmup_steps: 0
+checkpoint_every: 50
+obs_scale: 32
+activation: leaky
+targets: [block, banana, apple, orange, pear]

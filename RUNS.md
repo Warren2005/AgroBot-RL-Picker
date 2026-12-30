@@ -33,3 +33,7 @@ Stage B gate (under 2 mean attempts, last 200, at least 2 of 3 seeds): not met b
 
 Encoder-fix evaluation per run: `health.json` (`eval/encoder_health.py`) and `per_target.json` (`eval/per_target.py`) in each run directory.
 
+| `runs/yolo/m5_yolo11n_s0` | `scripts/train_yolo.py` (YOLO11n from COCO, 20 epochs, `data/yolo_sim` 4,000 images) | val mAP@0.5 0.985; apple found only 72% in RL scenes (colour model fault) |
+| `runs/yolo/m5_yolo11n_v2` | 10 more epochs from `m5_yolo11n_s0` after the apple colour fix | val mAP@0.5 0.990-0.995 per class; detector gate met (`detector_check.json`) |
+| `m5_stageB_yolo` | `m5_stageB_yolo.yaml`, from `sclk` Stage A | 1.52/1.53/2.94 (Stage B gate met, 2 of 3) |
+| `m5_stageB_yolo_crops` | `m5_stageB_yolo_crops.yaml`, from `sclk` Stage A | 1.51/2.48/1.76 |

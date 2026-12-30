@@ -24,7 +24,7 @@ from envs.mujoco_grasp import MujocoGraspEnv, action_to_pixel
 from envs.scene import CROPS
 from envs.sim_config import SimConfig
 from train.config import Config
-from train.train import make_sac
+from train.train import make_detector, make_sac
 
 CAP = 100
 ALL = ["block", "banana", *CROPS, "cup"]
@@ -40,14 +40,18 @@ def run(run_dir: str, targets=ALL, scenes: int = 16, samples: int = 100) -> dict
     sac = make_sac(cfg, 2 if cfg.memory else 1, device="cpu")
     sac.load_networks(torch.load(Path(run_dir) / "final.pt", weights_only=False))
     trained = set(cfg.targets or ["block", "banana"])
+    detector = make_detector(cfg)  # a full-system (YOLO) run is judged with YOLO boxes
     out = {"run": Path(run_dir).name}
     for t in targets:
         env = MujocoGraspEnv(stage="B", appearance_seed=900 + cfg.seed, memory=cfg.memory, targets=(t,),
-                             sim=SimConfig(banana_tube=cfg.banana_tube))
+                             sim=SimConfig(banana_tube=cfg.banana_tube), detector=detector)
         rng = np.random.default_rng(cfg.seed + 77)
         rows = []
         for i in range(scenes):
             obs, _ = env.reset(seed=9000 + i)
+            if env._det is None:  # the detector missed the target: every click fails
+                rows.append((0.0, 0.0, 0.0, 0.0))
+                continue
             hit = lambda acts: np.mean([env.grasp_at_pixel(*action_to_pixel(a, env._det), physics=False)[0]
                                         for a in acts])
             rows.append((hit(rng.uniform(-1, 1, (samples, 2))), hit([np.zeros(2)]),

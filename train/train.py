@@ -43,6 +43,16 @@ def seed_everything(seed: int) -> None:
     torch.manual_seed(seed)
 
 
+def make_detector(cfg: Config):
+    """None means the env's default OracleDetector."""
+    if cfg.detector == "yolo":
+        from perception.yolo_detector import YoloDetector
+        return YoloDetector(cfg.yolo_weights, conf=cfg.yolo_conf, device=cfg.yolo_device)
+    if cfg.detector != "oracle":
+        raise ValueError(f"unknown detector '{cfg.detector}'")
+    return None
+
+
 def make_env(cfg: Config, evaluation: bool = False):
     """Training and evaluation environments differ only in the seed of the appearance schedule."""
     if cfg.env == "dummy":
@@ -50,10 +60,9 @@ def make_env(cfg: Config, evaluation: bool = False):
     if cfg.env == "mujoco":
         from envs.mujoco_grasp import MujocoGraspEnv
         from envs.sim_config import SimConfig
-        if cfg.detector != "oracle":
-            raise ValueError(f"detector '{cfg.detector}' is not available yet (YOLO arrives in M5)")
+        detector = make_detector(cfg)
         return MujocoGraspEnv(stage=cfg.stage, max_attempts=cfg.max_attempts,
-                              appearance_seed=cfg.seed + (10_000 if evaluation else 0), memory=cfg.memory,
+                              appearance_seed=cfg.seed + (10_000 if evaluation else 0), memory=cfg.memory, detector=detector,
                               sim=SimConfig(banana_tube=cfg.banana_tube), shape_coef=cfg.shape_coef,
                               shape_range=cfg.shape_range,
                               **({"targets": tuple(cfg.targets)} if cfg.targets else {}))

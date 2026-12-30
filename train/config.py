@@ -18,7 +18,10 @@ class Config:
     # environment / loop
     env: str = "dummy"          # "dummy" or "mujoco"
     stage: str = "A"            # curriculum stage for env "mujoco": "A" or "B" (SPEC.md section 9)
-    detector: str = "oracle"    # "oracle" now; "yolo" from M5
+    detector: str = "oracle"    # "oracle" or "yolo" (M5)
+    yolo_weights: str = "runs/yolo/m5_yolo11n_v2/weights/best.pt"
+    yolo_conf: float = 0.25       # minimum box confidence; below it the target counts as not found
+    yolo_device: str = "cpu"      # where YOLO inference runs during RL (the SAC update uses `device`)
     init_from: str | None = None  # path to a final.pt whose networks start this run (Stage B <- Stage A)
     eval_episodes: int = 100
     memory: bool = False          # env adds the "tried here" channel (docs/stage_b_banana_options.md, option 1)

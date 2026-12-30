@@ -1,0 +1,15 @@
+# M5 full system: Stage B with the fine-tuned YOLO in the loop instead of the oracle (PLAN.md, M5), block and
+# banana, encoder fix (sclk), started from the sclk Stage A weights. Compare with m4_stageB_sclk (oracle).
+run_name: m5_stageB_yolo_s0
+phase: m5
+seed: 0
+env: mujoco
+stage: B
+detector: yolo
+episodes: 1000
+max_attempts: 100
+device: mps
+warmup_steps: 0
+checkpoint_every: 50
+obs_scale: 32
+activation: leaky
