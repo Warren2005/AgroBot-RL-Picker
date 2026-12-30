@@ -96,7 +96,7 @@ Findings:
 5. **X5 multi-modal policy** (for example a mixture or discretised action heads), only if X1 and X3 point at the single-bell-curve problem.
 6. **M6 named gamma experiment** (gamma in {0, 0.5, 0.9, 0.99}); see `docs/discount_factor.md`.
 
-Open decision: Stage B's gate. Recommendation: keep the original gate recorded as "not met" and add a per-target yardstick (block under 2 attempts; banana clearly better than random on unseen scenes).
+Stage B's gate: decided to keep the original gate with no per-target yardstick. It was later met with the encoder fix (`docs/encoder_fix.md`).
 
 ## X1 result (`thick`, `thicker`; branch `exp/x1-thick-banana`)
 
