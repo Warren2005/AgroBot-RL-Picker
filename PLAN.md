@@ -67,6 +67,7 @@ Each milestone ends with a gate that is run and reported honestly. Do not start 
 - Compare **ratios** with the paper (≈2.7× attempts / 2.3× time; ≈28.8× / 15.9×), plus ordering Pre_Train < No_Pre_Train << Without_YOLO.
 - Pick 2 or 3 own ablations (γ=0.99 vs 0, fixed vs auto α, depth vs RGB-D, learned vs box-centre baseline).
 - **Gate:** results table and plots in `eval/` with a short note on where ratios differ and why. **This is the core replication.**
+- **Status (2026-12-30):** gate met (Table 2). Ordering Pre_Train < No_Pre_Train << Without_YOLO on every seed; attempt ratios 1.4x (paper 2.7x) and 30.7x (paper 28.8x). Own ablation: learned policy vs box-centre baseline done. Still to run: gamma, fixed vs auto alpha, depth vs RGB-D. `docs/m6_ablations.md`.
 
 ### M7: Real-robot stand-in (optional until M6 is done; about 1.5 to 2 weeks)
 - Full mode: UR5e with damped-least-squares IK; fast-vs-full agreement test (over 95% on 200 scripted points).

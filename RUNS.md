@@ -37,3 +37,7 @@ Encoder-fix evaluation per run: `health.json` (`eval/encoder_health.py`) and `pe
 | `runs/yolo/m5_yolo11n_v2` | 10 more epochs from `m5_yolo11n_s0` after the apple colour fix | val mAP@0.5 0.990-0.995 per class; detector gate met (`detector_check.json`) |
 | `m5_stageB_yolo` | `m5_stageB_yolo.yaml`, from `sclk` Stage A | 1.52/1.53/2.94 (Stage B gate met, 2 of 3) |
 | `m5_stageB_yolo_crops` | `m5_stageB_yolo_crops.yaml`, from `sclk` Stage A | 1.51/2.48/1.76 |
+| `m6_no_pretrain` | `m6_no_pretrain.yaml`, `--no-pretrain` (Stage B from random weights, YOLO, sclk) | 3.73/3.07/2.82; total attempts 3,856/3,290/3,387 (Pre_Train = `m5_stageB_yolo`: 2,460/2,268/2,695) |
+| `m6_without_yolo` | `m6_without_yolo.yaml` (whole image as the box, random weights, sclk) | 64.2/71.9/76.6; total attempts 73,942/78,320/75,899; never converges |
+
+M6 Table 2: `eval/table2.py` -> `runs/m6/table2.md`; `docs/m6_ablations.md`.

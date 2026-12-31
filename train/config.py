@@ -18,7 +18,7 @@ class Config:
     # environment / loop
     env: str = "dummy"          # "dummy" or "mujoco"
     stage: str = "A"            # curriculum stage for env "mujoco": "A" or "B" (SPEC.md section 9)
-    detector: str = "oracle"    # "oracle" or "yolo" (M5)
+    detector: str = "oracle"    # "oracle", "yolo" (M5) or "full_image" (M6 Without_YOLO)
     yolo_weights: str = "runs/yolo/m5_yolo11n_v2/weights/best.pt"
     yolo_conf: float = 0.25       # minimum box confidence; below it the target counts as not found
     yolo_device: str = "cpu"      # where YOLO inference runs during RL (the SAC update uses `device`)

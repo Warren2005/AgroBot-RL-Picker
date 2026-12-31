@@ -1,0 +1,16 @@
+# M6 Without_YOLO (paper Table 2): the whole depth image resized to 64x64 is the state and the action maps to the
+# whole image. Same as m6_no_pretrain (Stage B from random weights, encoder fix sclk) except for the detector, so
+# the two differ in one thing. Capped at 1000 episodes like the paper; not expected to converge.
+run_name: m6_without_yolo_s0
+phase: m6
+seed: 0
+env: mujoco
+stage: B
+detector: full_image
+episodes: 1000
+max_attempts: 100
+device: mps
+warmup_steps: 0
+checkpoint_every: 50
+obs_scale: 32
+activation: leaky

@@ -1,0 +1,15 @@
+# M6 No_Pre_Train (paper Table 2): identical to the Pre_Train run (m5_stageB_yolo.yaml) except that Stage B
+# starts from random weights instead of the Stage A weights. YOLO in the loop, encoder fix (sclk).
+run_name: m6_no_pretrain_s0
+phase: m6
+seed: 0
+env: mujoco
+stage: B
+detector: yolo
+episodes: 1000
+max_attempts: 100
+device: mps
+warmup_steps: 0
+checkpoint_every: 50
+obs_scale: 32
+activation: leaky

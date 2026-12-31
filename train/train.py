@@ -48,6 +48,9 @@ def make_detector(cfg: Config):
     if cfg.detector == "yolo":
         from perception.yolo_detector import YoloDetector
         return YoloDetector(cfg.yolo_weights, conf=cfg.yolo_conf, device=cfg.yolo_device)
+    if cfg.detector == "full_image":  # Without_YOLO ablation (M6)
+        from perception.full_image import FullImageDetector
+        return FullImageDetector()
     if cfg.detector != "oracle":
         raise ValueError(f"unknown detector '{cfg.detector}'")
     return None

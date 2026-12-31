@@ -11,7 +11,8 @@ Each grasp attempt runs five stages; only the third is learned.
 1. **Detect.** YOLO returns the target's bounding box (centre u_c, v_c; width x, height y).
 2. **State.** The box is cropped from the depth image and resized to 64×64. Colour is not used.
 3. **Act.** The SAC policy outputs a = (a₁, a₂) in [−1, 1]², mapped to a pixel inside the box:
-   u = u_c + a₁ · 0.99 · x/2, v = v_c + a₂ · 0.99 · y/2.
+   u = u_c + 1 + (a₁ · x/2 − 0.99), v = v_c + 1 + (a₂ · y/2 − 0.99), as the paper writes it (the 1 and
+   0.99 leave a harmless 0.01-pixel offset).
 4. **Execute.** The pixel and its depth are turned into a 3D point and the suction cup goes there.
 5. **Reward.** +1.5 for success on the first attempt, +1.0 for success on a later attempt, −0.1 per miss.
    An episode ends on success or after 100 attempts.
@@ -33,7 +34,7 @@ learning problem is the same as with the full arm.
 | M3 Simulation | MuJoCo scene, suction rule, oracle detector, success heatmaps |
 | M4 Stage A / B (oracle boxes) | Stage A converges in about 200 episodes. Stage B: 1.68 / 1.66 / 1.65 mean attempts (3 seeds, last 200 episodes; gate is under 2) |
 | M5 YOLO in the loop | YOLO11n, mAP@0.5 0.990 to 0.995 per class. Stage B with YOLO: 1.52 / 1.53 / 2.94 |
-| M6 Ablations (paper Table 2) | next |
+| M6 Ablations (paper Table 2) | paper's ordering holds on every seed: no pre-training needs 1.4× the attempts (paper 2.7×), no YOLO 30.7× (paper 28.8×) |
 | M7 Second simulator as real-robot stand-in | planned |
 | M8 AgroBot extensions | planned |
 
